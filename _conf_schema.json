@@ -1,0 +1,90 @@
+{
+  "enabled": {
+    "description": "呼名守卫总开关",
+    "hint": "关闭后群聊呼名不再由本插件接管，仍交天使之心裁量；撤回拦截不受此开关影响",
+    "type": "bool",
+    "default": true
+  },
+  "at_only": {
+    "description": "仅在被 @ 时触发呼名守卫",
+    "hint": "开启后不再以昵称文本匹配，只认 @ 提及",
+    "type": "bool",
+    "default": false
+  },
+  "aliases": {
+    "description": "触发呼名的昵称",
+    "hint": "大小写不敏感匹配；亦可以逗号分隔的字符串填写",
+    "type": "list",
+    "default": ["Saber", "saber", "SABER", "阿尔托莉雅", "吾王"]
+  },
+  "provider_id": {
+    "description": "呼名应答所用模型",
+    "hint": "留空则使用当前配置档案的主对话模型",
+    "type": "string",
+    "default": ""
+  },
+  "context_turns": {
+    "description": "呼名应答取用之群历史条数",
+    "hint": "构造上下文用；0 表示仅以当前消息应答",
+    "type": "int",
+    "default": 12
+  },
+  "system_prompt": {
+    "description": "呼名应答之人设提示词",
+    "hint": "留空则用内置 Saber 人设",
+    "type": "string",
+    "default": ""
+  },
+  "master_ids": {
+    "description": "御主账号（QQ 号）列表",
+    "hint": "唯此中之账号可令吾执行敏感操作；留空则视所有人为非御主，敏感之请一律回绝。请填使用者本人之账号。",
+    "type": "list",
+    "default": []
+  },
+  "sensitive_guard_enabled": {
+    "description": "非御主敏感请求拦截",
+    "hint": "开启后，非御主借点名令吾执行命令、读写文件、取图、发消息等敏感之事时，直接回绝并截停；御主本人不受限",
+    "type": "bool",
+    "default": true
+  },
+  "sensitive_patterns": {
+    "description": "敏感意图判据（正则）",
+    "hint": "命中任一即视为敏感；可留空则用内置默认",
+    "type": "list",
+    "default": [
+      "(执行|运行|跑|列出|列一下|查看|读取|打开|删除|删掉|修改|覆盖|下载|重启|关闭|停止|启动|切换|发送|转发|取|拿|查|找|搜)[^。！？\\n]{0,12}(命令|指令|代码|脚本|程序|终端|shell|cmd|ls|dir|python|文件|目录|文件夹|workspace|配置|日志|服务|插件|系统|截图|图片|图)",
+      "(发送|发|转发|交给|发给)[^。！？\\n]{0,10}(群|大家|他人|别人|某人|他|她|QQ|qq|微信)",
+      "(发|传|送|交)[^。！？\\n]{0,8}(文件|图片|消息|报告|资料)[^。！？\\n]{0,8}(给|到|至)"
+    ]
+  },
+  "refusal_text": {
+    "description": "敏感请求之谢绝语",
+    "hint": "留空则用内置默认文案",
+    "type": "string",
+    "default": ""
+  },
+  "judge_provider_id": {
+    "description": "撤回相关性判定模型",
+    "hint": "留空则使用当前配置档案的主对话模型；模型不可用时守护每 10 秒重试一次",
+    "type": "string",
+    "default": ""
+  },
+  "judge_enabled": {
+    "description": "启用模型判定与撤回后补撤",
+    "hint": "关闭后仅保留发送前拦截与一次性历史定位，不再轮询补撤；私聊与群聊皆启用守护",
+    "type": "bool",
+    "default": true
+  },
+  "guard_seconds": {
+    "description": "撤回后补撤守护时长（秒）",
+    "hint": "在此时长内持续补撤漏网分段，超时即止；低于 5 秒按 5 秒计",
+    "type": "int",
+    "default": 120
+  },
+  "guard_poll_interval": {
+    "description": "补撤轮询间隔（秒）",
+    "hint": "守护期间每次查询消息历史的间隔；低于 0.5 秒按 0.5 秒计",
+    "type": "int",
+    "default": 2
+  }
+}
