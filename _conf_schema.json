@@ -86,5 +86,53 @@
     "hint": "守护期间每次查询消息历史的间隔；低于 0.5 秒按 0.5 秒计",
     "type": "int",
     "default": 2
+  },
+  "memory_sync_enabled": {
+    "description": "记忆向量补同步总开关",
+    "hint": "补齐 p-memory 运行期新写记忆缺失的向量，使语义检索即时可取；关闭则本司职完全不动",
+    "type": "bool",
+    "default": true
+  },
+  "memory_sync_on_reply": {
+    "description": "应答后触发补齐",
+    "hint": "每次吾方应答发出后请求一次补齐（受冷却约束）；关闭则仅靠定时补齐",
+    "type": "bool",
+    "default": true
+  },
+  "memory_sync_interval_seconds": {
+    "description": "定时补齐间隔（秒）",
+    "hint": "定期扫描并补齐缺失向量；低于 60 秒按 60 秒计",
+    "type": "int",
+    "default": 900
+  },
+  "memory_sync_startup_delay_seconds": {
+    "description": "启动后首次补齐延迟（秒）",
+    "hint": "宜晚于天使记忆自身的启动同步，避免两处同时补扫；0 表示立即",
+    "type": "int",
+    "default": 60
+  },
+  "memory_sync_cooldown_seconds": {
+    "description": "两次补齐的最小间隔（秒）",
+    "hint": "应答触发与定时触发共用此冷却，防频扰；0 表示不冷却",
+    "type": "int",
+    "default": 120
+  },
+  "memory_sync_embedding_provider_id": {
+    "description": "嵌入提供商 ID",
+    "hint": "留空则读取天使记忆配置中的 embedding_provider_id；须与其一致，否则向量空间不合",
+    "type": "string",
+    "default": ""
+  },
+  "memory_sync_data_dir": {
+    "description": "p-memory 数据目录",
+    "hint": "留空则用默认 plugin_data/astrbot_plugin_angel_memory/pmemory",
+    "type": "string",
+    "default": ""
+  },
+  "memory_sync_space_id": {
+    "description": "向量空间 ID",
+    "hint": "留空则取库中现存空间；一般无需填写",
+    "type": "string",
+    "default": ""
   }
 }

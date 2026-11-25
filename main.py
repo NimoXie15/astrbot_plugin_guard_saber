@@ -24,6 +24,12 @@ SaberGuard 插件（御主钦定之名：Saber守卫）
 
 事件优先级：撤回记录与拦截（priority=2000）先于呼名守卫（priority=1000），
 俾使呼名之消息亦入记录，且撤回事件先被截停，不劳守卫再过问。
+
+四、记忆向量补同步（Memory Sync）
+   p-memory 库内无后台线程，向量补齐须由使用方主动调用；天使记忆仅在启动时
+   调一次 sync，故运行期新写的记忆缺向量、语义检索取不到。本插件以同一数据
+   目录打开该库（同进程共享句柄），注册嵌入回调后于应答后／定时调用
+   embeddings.sync() 补齐。不改任何第三方插件代码；异常皆降级并记日志。
 """
 
 import asyncio
@@ -39,8 +45,19 @@ from astrbot.core import AstrBotConfig
 from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
 
+try:  # AstrBot 以包形式载入本插件，优先相对导入同目录模块
+    from .memory_sync import MemorySyncManager
+except ImportError:  # 兜底：按脚本目录直导入（开发/单文件调试时）
+    import sys as _sys
+
+    _sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from memory_sync import MemorySyncManager
+
 # 本插件数据目录名（日志落盘用）：随实际安装目录名，避免改名或异目录安装时失配
 PLUGIN_DATA_DIR = Path(__file__).resolve().parent.name
+
+# 本插件版本（修改本文件后递增；metadata.yaml 同步，便于据日志自核）
+__version__ = "4.29.5"
 
 # ------------------------------------------------------------------
 # 呼名守卫参数
@@ -212,10 +229,18 @@ class SaberPlugin(Star):
             config.get("refusal_text", "") or ""
         ).strip() or DEFAULT_REFUSAL_TEXT
 
+        # ---------------- 记忆向量补同步 ----------------
+        # 数据根目录：本文件位于 <data>/plugins/<插件名>/，向上三层即 data
+        _data_root = Path(__file__).resolve().parent.parent.parent
+        self.memory_sync = MemorySyncManager(
+            context, config, _data_root, PLUGIN_DATA_DIR
+        )
+
     async def initialize(self):
         self._setup_file_logger()
         logger.info(
-            "Saber: 插件已初始化；判定模型="
+            "Saber: 插件已初始化（版本 "
+            f"{__version__}）；判定模型="
             f"{self.judge_provider_id or '默认主对话模型'}，"
             f"补撤守护={self.guard_seconds}s；"
             f"呼名守卫启用={self.guard_enabled}，仅@触发={self.at_only}，"
@@ -224,6 +249,11 @@ class SaberPlugin(Star):
             f"敏感拦截启用={self.sensitive_enabled}，御主数={len(self.master_ids)}，判据数="
             f"{len(self.sensitive_patterns)}"
         )
+        # 第四司：记忆向量补同步（失败自行降级，不影响其余职能）
+        try:
+            await self.memory_sync.start()
+        except Exception:
+            logger.warning("Saber: 记忆补同步启动异常（已忽略）", exc_info=True)
 
     @staticmethod
     def _setup_file_logger() -> None:
@@ -251,10 +281,30 @@ class SaberPlugin(Star):
         except Exception:
             pass
 
+    @filter.after_message_sent(priority=900)
+    async def kick_memory_sync(self, event: AstrMessageEvent):
+        """吾方应答发出后，请求一次记忆向量补齐（内部受冷却与单飞约束）。"""
+        manager = getattr(self, "memory_sync", None)
+        if manager is None or not getattr(manager, "on_reply", False):
+            return
+        try:
+            loop = asyncio.get_running_loop()
+            task = loop.create_task(manager.trigger("reply"))
+            self.guard_tasks.add(task)
+            task.add_done_callback(self.guard_tasks.discard)
+        except Exception:
+            logger.debug("Saber: 记忆补同步触发失败（已忽略）", exc_info=True)
+
     async def terminate(self):
         for task in list(self.guard_tasks):
             task.cancel()
         self.guard_tasks.clear()
+        with_controlled = getattr(self, "memory_sync", None)
+        if with_controlled is not None:
+            try:
+                await with_controlled.stop()
+            except Exception:
+                logger.warning("Saber: 记忆补同步停止异常（已忽略）", exc_info=True)
         logger.info("Saber: 插件已停止")
 
     # ------------------------------------------------------------------
