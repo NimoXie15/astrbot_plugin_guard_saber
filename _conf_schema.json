@@ -12,10 +12,10 @@
     "default": false
   },
   "aliases": {
-    "description": "触发呼名的昵称",
-    "hint": "大小写不敏感匹配；亦可以逗号分隔的字符串填写",
+    "description": "触发呼名的昵称（可自行增删）",
+    "hint": "大小写不敏感匹配；请填使用者自身从者昵称，留空则仅认 @ 提及；亦可以逗号分隔的字符串填写",
     "type": "list",
-    "default": ["Saber", "saber", "SABER", "阿尔托莉雅", "吾王"]
+    "default": []
   },
   "provider_id": {
     "description": "呼名应答所用模型",
@@ -31,19 +31,19 @@
   },
   "system_prompt": {
     "description": "呼名应答之人设提示词",
-    "hint": "留空则用内置 Saber 人设",
+    "hint": "留空则用内置中性提示词（不指定任何角色）",
     "type": "string",
     "default": ""
   },
   "master_ids": {
-    "description": "御主账号（QQ 号）列表",
-    "hint": "唯此中之账号可令吾执行敏感操作；留空则视所有人为非御主，敏感之请一律回绝。请填使用者本人之账号。",
+    "description": "管理员账号（QQ 号）列表",
+    "hint": "唯此中之账号可执行敏感操作；留空则视所有人为非管理员，敏感之请一律回绝。请填使用者本人之账号。",
     "type": "list",
     "default": []
   },
   "sensitive_guard_enabled": {
-    "description": "非御主敏感请求拦截",
-    "hint": "开启后，非御主借点名令吾执行命令、读写文件、取图、发消息等敏感之事时，直接回绝并截停；御主本人不受限",
+    "description": "非管理员敏感请求拦截",
+    "hint": "开启后，非管理员借点名令执行命令、读写文件、取图、发消息等敏感之事时，直接回绝并截停；管理员不受限",
     "type": "bool",
     "default": true
   },
@@ -95,7 +95,7 @@
   },
   "memory_sync_on_reply": {
     "description": "应答后触发补齐",
-    "hint": "每次吾方应答发出后请求一次补齐（受冷却约束）；关闭则仅靠定时补齐",
+    "hint": "每次应答发出后请求一次补齐（受冷却约束）；关闭则仅靠定时补齐",
     "type": "bool",
     "default": true
   },

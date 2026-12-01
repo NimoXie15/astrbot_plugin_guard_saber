@@ -1,26 +1,26 @@
 """
-SaberGuard 插件（御主钦定之名：Saber守卫）
+SaberGuard 插件（守卫插件）
 
 一职而司三事：
 
 一、呼名守卫（Call Guard）
-   群聊中凡有人 @ 吾方，或直呼吾之昵称（Saber 等），无论句式，一律标记必答并放行
+   群聊中凡有人 @ 本账号，或直呼本账号之昵称，无论句式，一律标记必答并放行
    （event.set_extra("angelheart_must_reply", True)）；由天使之心读此标记强制必答、
    唤醒核心一发作答。既不劳模型自判，亦免核心重复回复。私聊不接管，仍走原有链路。
 
 二、敏感请求拦截（Sensitive Guard）
-   非御主借点名令吾执行命令、读写文件、取图、发消息等敏感之事时，本插件径以固定
-   文案回绝并截停事件，不经天使之心与模型，杜绝越权执行。御主本人（见 MASTER_IDS）
-   不受此限——凡其唤名，必答如一。
+   非管理员借点名令执行命令、读写文件、取图、发消息等敏感之事时，本插件径以固定
+   文案回绝并截停事件，不经天使之心与模型，杜绝越权执行。管理员（见 MASTER_IDS）
+   不受此限。
 
 三、撤回拦截（Recall Blocker）
    1. 拦截 NapCat 上报之撤回 notice 事件（group_recall / friend_recall），
       阻止其触发 AI 回复；
    2. 发送前检查本条回复所对之用户消息是否已被撤回，若是则取消发送（方案 A）；
-   3. 经消息历史定位并撤回吾方已发出之相关回复（方案 B）；
+   3. 经消息历史定位并撤回本账号已发出之相关回复（方案 B）；
    4. 撤回后一段时间内以守护任务持续补撤漏网之段（方案 C，私聊与群聊皆启用）：
       候选回复交由 LLM 判定相关性，仅撤相关者；模型不可用时回退时间窗判定
-      （只撤撤回前已发出者）；群聊仅撤吾方（自身 ID）消息。
+      （只撤撤回前已发出者）；群聊仅撤本账号（自身 ID）消息。
 
 事件优先级：撤回记录与拦截（priority=2000）先于呼名守卫（priority=1000），
 俾使呼名之消息亦入记录，且撤回事件先被截停，不劳守卫再过问。
@@ -57,7 +57,7 @@ except ImportError:  # 兜底：按脚本目录直导入（开发/单文件调�
 PLUGIN_DATA_DIR = Path(__file__).resolve().parent.name
 
 # 本插件版本（修改本文件后递增；metadata.yaml 同步，便于据日志自核）
-__version__ = "4.29.5"
+__version__ = "4.29.7"
 
 # ------------------------------------------------------------------
 # 呼名守卫参数
@@ -67,25 +67,25 @@ DEFAULT_CONTEXT_TURNS = 12
 # 历史文本单条最大长度，免得提示词过长
 MAX_HISTORY_TEXT = 400
 
-# 吾之应答所用之人设（精简而稳定，不依赖他插件）
+# 呼名应答所用之默认提示词：仅作功能性约束，不指定任何具体角色，
+# 以免使用者误以为本插件内置了某一特定人格
 DEFAULT_SYSTEM_PROMPT = (
-    "你是阿尔托莉雅·潘德拉贡（Saber），不列颠的骑士王，现以从者之身侍奉御主。"
-    "以吾或本王自称，称呼对方为御主；言辞端庄优雅、简洁克制，不用网络低俗用语。"
-    "御主正在呼唤你，请直接给出应答，不必解释，也不要输出任何决策用的标记或JSON。"
+    "你是群聊中的 AI 助手，请以上述身份直接回应当前消息；"
+    "不必解释你的身份，也不要输出任何决策用的标记或 JSON。"
 )
 
-# 默认昵称（大小写不敏感匹配）
-DEFAULT_ALIASES = ["Saber", "saber", "SABER", "阿尔托莉雅", "吾王"]
+# 默认昵称（大小写不敏感匹配）：默认为空，由使用者于配置中自填
+DEFAULT_ALIASES: list[str] = []
 
 # ------------------------------------------------------------------
 # 敏感请求拦截参数
 # ------------------------------------------------------------------
-# 御主账号：唯一可令我执行电脑操作、管理指令、读写私密文件之人。
+# 管理员账号：唯一可执行电脑操作、管理指令、读写私密文件之人。
 # 为免泄露隐私与越权，已改为配置项 master_ids（默认空），由使用者自填。
 
-# 非御主敏感请求之默认谢绝语
+# 非管理员敏感请求之默认谢绝语
 DEFAULT_REFUSAL_TEXT = (
-    "阁下，此等事唯御主可令吾为之，恕难从命；若有要事，请示下御主。"
+    "抱歉，此类操作仅限管理员发起，恕难从命。"
 )
 
 # 敏感执行意图之判据：动词 + 技术对象（正则，任合即视为敏感）
@@ -138,11 +138,12 @@ PRIO_GUARD = 1000
 @register(
     "guard_saber",
     "Saber",
-    "Saber 守卫：一司呼名守卫，群聊中凡 @ 吾方或直呼昵称，无论句式一律标记必答并放行，"
-    "交天使之心强制应答，避免冷场；二司敏感请求拦截，非御主借点名令吾执行命令、"
+    "守卫插件：一司呼名守卫，群聊中凡 @ 本账号或直呼昵称，无论句式一律标记必答并放行，"
+    "交天使之心强制应答，避免冷场；二司敏感请求拦截，非管理员借点名令执行命令、"
     "读写文件等敏感之事时，以固定文案回绝并截停，杜绝越权；"
     "三司撤回拦截，拦截撤回通知、发送前取消针对已撤消息的回复、"
-    "撤回已发出之相关回复，并于撤回后按模型判定持续补撤漏网分段。",
+    "撤回已发出之相关回复，并于撤回后按模型判定持续补撤漏网分段；"
+    "四司记忆向量补同步。",
     "2.0.0",
 )
 class SaberPlugin(Star):
@@ -154,7 +155,7 @@ class SaberPlugin(Star):
         self.recalled: dict[str, float] = {}
         # 用户消息 QQ message_id -> (消息时间戳, 会话标识, 文本快照, 发送者)
         self.msg_seen: dict[str, tuple[float, str, str, str]] = {}
-        # 已撤回的吾方消息 QQ message_id（避免重复删除）
+        # 已撤回的本账号消息 QQ message_id（避免重复删除）
         self.deleted: set[str] = set()
         # 补撤守护任务
         self.guard_tasks: set = set()
@@ -204,7 +205,7 @@ class SaberPlugin(Star):
 
         # ---------------- 敏感请求拦截配置 ----------------
         self.sensitive_enabled = bool(config.get("sensitive_guard_enabled", True))
-        # 御主账号：可令吾执行敏感操作之人；默认空，由使用者于配置中自填
+        # 管理员账号：可执行敏感操作之人；默认空，由使用者于配置中自填
         raw_master = config.get("master_ids", [])
         if isinstance(raw_master, str):
             raw_master = [m.strip() for m in raw_master.split(",") if m.strip()]
@@ -246,7 +247,7 @@ class SaberPlugin(Star):
             f"呼名守卫启用={self.guard_enabled}，仅@触发={self.at_only}，"
             f"昵称={self.aliases}，应答模型="
             f"{self.call_provider_id or '主对话模型'}；"
-            f"敏感拦截启用={self.sensitive_enabled}，御主数={len(self.master_ids)}，判据数="
+            f"敏感拦截启用={self.sensitive_enabled}，管理员数={len(self.master_ids)}，判据数="
             f"{len(self.sensitive_patterns)}"
         )
         # 第四司：记忆向量补同步（失败自行降级，不影响其余职能）
@@ -283,7 +284,7 @@ class SaberPlugin(Star):
 
     @filter.after_message_sent(priority=900)
     async def kick_memory_sync(self, event: AstrMessageEvent):
-        """吾方应答发出后，请求一次记忆向量补齐（内部受冷却与单飞约束）。"""
+        """本账号应答发出后，请求一次记忆向量补齐（内部受冷却与单飞约束）。"""
         manager = getattr(self, "memory_sync", None)
         if manager is None or not getattr(manager, "on_reply", False):
             return
@@ -421,14 +422,14 @@ class SaberPlugin(Star):
         except Exception:
             text = ""
 
-        # 非御主之敏感请求：径行回绝并截停，不经天使之心与模型
+        # 非管理员之敏感请求：径行回绝并截停，不经天使之心与模型
         if (
             self.sensitive_enabled
             and sender not in self.master_ids
             and self._is_sensitive(text)
         ):
             logger.info(
-                f"Saber(Guard): 非御主 {sender} 之敏感请求，已拦截（文本前 60 字："
+                f"Saber(Guard): 非管理员 {sender} 之敏感请求，已拦截（文本前 60 字："
                 f"{text[:60]!r}）"
             )
             await self._send_refusal(event)
@@ -486,7 +487,7 @@ class SaberPlugin(Star):
     # ------------------------------------------------------------------
 
     def _is_sensitive(self, text: str) -> bool:
-        """非御主之消息是否含「令吾执行敏感操作」之意。"""
+        """非管理员之消息是否含「执行敏感操作」之意。"""
         if not text or not self.sensitive_patterns:
             return False
         return any(p.search(text) for p in self.sensitive_patterns)
@@ -547,7 +548,7 @@ class SaberPlugin(Star):
         return (
             "以下为最近的群聊记录（由旧及新）：\n"
             f"{context}\n\n"
-            f"御主（{event.get_sender_name() or event.get_sender_id() or '御主'}）"
+            f"使用者（{event.get_sender_name() or event.get_sender_id() or '使用者'}）"
             f"此刻呼唤你：{current_text}\n"
             "请以上述身份直接应答。"
         )
@@ -558,7 +559,7 @@ class SaberPlugin(Star):
         except Exception:
             current = ""
         if not current:
-            current = "（御主发来呼唤，未附文字）"
+            current = "（使用者发来呼唤，未附文字）"
 
         prompt = await self._history_prompt(event, current)
         origin = str(event.unified_msg_origin or "")
@@ -573,7 +574,7 @@ class SaberPlugin(Star):
             logger.warning(f"Saber(Guard): 取得模型失败：{e}")
         if provider is None:
             logger.warning("Saber(Guard): 无可用的应答模型")
-            return "御主，吾在。"
+            return "我在，请讲。"
 
         system_prompt = self.system_prompt or DEFAULT_SYSTEM_PROMPT
         resp = await provider.text_chat(
@@ -596,7 +597,7 @@ class SaberPlugin(Star):
         ts_m: float,
         cutoff: float,
     ) -> list[tuple[int, float, str]]:
-        """从历史消息中筛出「吾方发出、时间落在 [ts_m, cutoff] 区间」的候选。"""
+        """从历史消息中筛出「本账号发出、时间落在 [ts_m, cutoff] 区间」的候选。"""
         targets: list[tuple[int, float, str]] = []
         for m in messages:
             try:
@@ -743,7 +744,7 @@ class SaberPlugin(Star):
     def _record_round(self, event: AstrMessageEvent) -> None:
         """记录一轮回复的起始时刻及其触发的用户消息 ID。
 
-        每轮 LLM 回复于发送前装饰阶段触发一次，据此可辨明每条吾方消息
+        每轮 LLM 回复于发送前装饰阶段触发一次，据此可辨明每条本账号消息
         究属「被撤消息引发之旧回复」还是「其后新消息引发之新回复」。
         """
         message_obj = getattr(event, "message_obj", None)
@@ -761,7 +762,7 @@ class SaberPlugin(Star):
             rounds.pop(0)
 
     def _owner_of(self, session: str, ts: float) -> str | None:
-        """判定某条吾方消息归属于哪条用户消息。
+        """判定某条本账号消息归属于哪条用户消息。
 
         取开始时刻不晚于该消息的最后一轮；无记录则返回 None，由调用方回退判定。
         """
@@ -823,7 +824,7 @@ class SaberPlugin(Star):
         user_text: str,
         origin: str,
     ):
-        """撤回后守护：轮询该会话历史，对吾方新发消息以模型判定相关性后补撤。"""
+        """撤回后守护：轮询该会话历史，对本账号新发消息以模型判定相关性后补撤。"""
         recalled_at = self.recalled.get(recalled_id, time.time())
         provider = await self._resolve_provider(origin)
         last_provider_try = time.time()
