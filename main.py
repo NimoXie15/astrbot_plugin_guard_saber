@@ -44,6 +44,7 @@ from astrbot.api.star import Context, Star, register
 from astrbot.core import AstrBotConfig
 from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
+from astrbot.core.platform.message_type import MessageType
 
 try:  # AstrBot 以包形式载入本插件，优先相对导入同目录模块
     from .memory_sync import MemorySyncManager
@@ -57,7 +58,7 @@ except ImportError:  # 兜底：按脚本目录直导入（开发/单文件调�
 PLUGIN_DATA_DIR = Path(__file__).resolve().parent.name
 
 # 本插件版本（修改本文件后递增；metadata.yaml 同步，便于据日志自核）
-__version__ = "4.29.7"
+__version__ = "4.29.8"
 
 # ------------------------------------------------------------------
 # 呼名守卫参数
@@ -133,6 +134,20 @@ PROVIDER_RETRY_INTERVAL = 10.0
 # 事件优先级：记录/拦截先于呼名判定
 PRIO_NOTICE = 2000
 PRIO_GUARD = 1000
+
+# ------------------------------------------------------------------
+# 先复盘触发参数（御主私聊关键词 → 作答前强制回顾）
+# ------------------------------------------------------------------
+# 触发词：御主私聊消息含其一，即先行回顾并注入系统提示
+DEFAULT_PREFLIGHT_KEYWORDS = [
+    "重启完毕", "重启成功", "重启完成", "继续", "接着", "复述", "回顾",
+]
+# 复盘标记之有效时长（秒），超时则不再注入
+PREFLIGHT_TTL = 600
+# 复盘所取近日往来之时间窗（分钟）
+PREFLIGHT_WINDOW_MIN = 30
+# 每类记录最多取用条数
+PREFLIGHT_MAX_LINES = 8
 
 
 @register(
@@ -236,6 +251,18 @@ class SaberPlugin(Star):
         self.memory_sync = MemorySyncManager(
             context, config, _data_root, PLUGIN_DATA_DIR
         )
+
+        # ---------------- 先复盘触发（御主私聊关键词） ----------------
+        # 御主私聊消息含触发词时，先行回顾记忆与近日往来，并于作答前注入提示
+        self.preflight_enabled = bool(config.get("preflight_enabled", True))
+        raw_kw = config.get("preflight_keywords", DEFAULT_PREFLIGHT_KEYWORDS)
+        if isinstance(raw_kw, str):
+            raw_kw = [k.strip() for k in raw_kw.split(",") if k.strip()]
+        elif not isinstance(raw_kw, (list, tuple)):
+            raw_kw = list(DEFAULT_PREFLIGHT_KEYWORDS)
+        self.preflight_keywords = [str(k) for k in raw_kw if str(k).strip()]
+        # 会话标识 -> (标记时刻, 复盘摘要)
+        self._preflight: dict[str, tuple[float, str]] = {}
 
     async def initialize(self):
         self._setup_file_logger()
@@ -403,6 +430,16 @@ class SaberPlugin(Star):
             f"Saber: 记录用户消息 mid={message_id} session={session} "
             f"ts={float(ts):.0f} sender={sender}"
         )
+        # 先复盘触发：御主私聊含关键词时，先行回顾并标记
+        if self._is_preflight(sender, event, text):
+            try:
+                task = asyncio.get_running_loop().create_task(
+                    self._run_preflight(session)
+                )
+                self.guard_tasks.add(task)
+                task.add_done_callback(self.guard_tasks.discard)
+            except Exception:
+                logger.debug("Saber: 先复盘触发失败（已忽略）", exc_info=True)
 
     # ------------------------------------------------------------------
     # 事件入口二：呼名守卫（群聊，先于核心默认链路与天使之心）
@@ -447,6 +484,99 @@ class SaberPlugin(Star):
             logger.warning(f"Saber(Guard): 写入必答标记失败：{e}")
             return
         logger.info("Saber(Guard): 呼名命中，已标记必答并放行")
+
+    # ------------------------------------------------------------------
+    # 先复盘触发（御主私聊关键词）
+    # ------------------------------------------------------------------
+    def _is_preflight(self, sender: str, event: AstrMessageEvent, text: str) -> bool:
+        if not self.preflight_enabled or not self.preflight_keywords:
+            return False
+        if sender not in self.master_ids:
+            return False
+        try:
+            if event.get_message_type() != MessageType.FRIEND_MESSAGE:
+                return False
+        except Exception:
+            return False
+        return any(k in text for k in self.preflight_keywords)
+
+    async def _run_preflight(self, session: str) -> None:
+        summary = await self._build_preflight_summary()
+        self._preflight[session] = (time.time(), summary)
+        logger.info(f"Saber: 先复盘已触发并标记（会话={session}）")
+
+    async def _build_preflight_summary(self) -> str:
+        """取近时间窗内之御主消息与本账号回复，凑成时间线摘要。"""
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "journalctl",
+                "-u",
+                "astrbot",
+                "--since",
+                f"{PREFLIGHT_WINDOW_MIN} min ago",
+                "--no-pager",
+                "-o",
+                "cat",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=20)
+        except Exception:
+            return "（近时日志读取失败，请自行以 journalctl -u astrbot 复核）"
+        lines = out.decode("utf-8", "ignore").splitlines()
+        user_lines: list[str] = []
+        reply_lines: list[str] = []
+        for ln in lines:
+            if "core.event_bus" in ln:
+                if "570691478" in ln or "2896498573" in ln:
+                    user_lines.append(ln[-160:])
+            elif "Prepare to send" in ln:
+                reply_lines.append(ln[-160:])
+        parts: list[str] = []
+        if user_lines:
+            parts.append(
+                "御主近日消息：\n" + "\n".join(user_lines[-PREFLIGHT_MAX_LINES:])
+            )
+        if reply_lines:
+            parts.append(
+                "本账号近日回复：\n" + "\n".join(reply_lines[-PREFLIGHT_MAX_LINES:])
+            )
+        if not parts:
+            return (
+                f"（近 {PREFLIGHT_WINDOW_MIN} 分钟内未见该会话往来，"
+                "请径行检索记忆与日志）"
+            )
+        return "\n".join(parts)
+
+    @filter.on_llm_request(priority=10)
+    async def preflight_hook(self, event: AstrMessageEvent, req) -> None:
+        """御主私聊：一律注入必回铁律；含触发词者另注入先复盘摘要。"""
+        try:
+            sender = str(event.get_sender_id() or "")
+            if sender not in self.master_ids:
+                return
+            try:
+                if event.get_message_type() != MessageType.FRIEND_MESSAGE:
+                    return
+            except Exception:
+                return
+            base = (
+                "\n\n【铁律·御主私聊】御主每条私聊消息皆须先以正文回应，"
+                "不得只做事不吭声；若需查证，先立一句短应再续查。"
+            )
+            item = self._preflight.pop(event.unified_msg_origin or "", None)
+            if item and time.time() - item[0] <= PREFLIGHT_TTL:
+                base += (
+                    "\n\n【先复盘·铁律】御主方才消息含触发词，"
+                    "作答前须先回顾记忆与近日往来：\n"
+                    + item[1]
+                    + "\n并须先调用 angel_recall 检索相关记忆，"
+                    "再作答；不得未查证便凭印象臆断。"
+                )
+                logger.info("Saber: 先复盘摘要已注入系统提示")
+            req.system_prompt = (req.system_prompt or "") + base
+        except Exception:
+            logger.debug("Saber: 先复盘注入失败（已忽略）", exc_info=True)
 
     # ------------------------------------------------------------------
     # 呼名判定

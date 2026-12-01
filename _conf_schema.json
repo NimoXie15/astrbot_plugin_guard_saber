@@ -129,6 +129,18 @@
     "type": "string",
     "default": ""
   },
+  "preflight_enabled": {
+  "description": "御主私聊先复盘触发",
+  "hint": "开启后，御主私聊消息含触发词时，先行回顾近日往来并于作答前注入系统提示；每条御主私聊亦注入必回铁律",
+  "type": "bool",
+  "default": true
+},
+  "preflight_keywords": {
+  "description": "先复盘触发词",
+  "hint": "御主私聊消息含其一即触发回顾；可以逗号分隔的字符串填写",
+  "type": "list",
+  "default": ["重启完毕", "重启成功", "重启完成", "继续", "接着", "复述", "回顾"]
+},
   "memory_sync_space_id": {
     "description": "向量空间 ID",
     "hint": "留空则取库中现存空间；一般无需填写",
